@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { bar, barPieces, clip, countdown, fitGrid, fitSegments, gridLine, parseShortstat, piecesWidth, prettyModel, resetClock } from './layout'
+import { bar, barPieces, clip, COLORS, countdown, fitGrid, fitSegments, gridColor, gridLine, parseColor, parseShortstat, piecesWidth, prettyModel, resetClock } from './layout'
 import type { Column, Grid, Segment } from './layout'
 
 const seg = (id: string, priority: number, full: string, compact?: string, keep = false): Segment => ({
@@ -186,4 +186,98 @@ test('el modelo mostrado sigue a turn.step (opusplan: plan → Opus)', async ($,
     expect(t !== undefined).toBe(true)
     await ui.unmount()
   }
+})
+
+test('entiende los argumentos de /color', async () => {
+  expect(parseColor('purple')).toBe('purple')
+  expect(parseColor(' PURPLE ')).toBe('purple')
+  for (const x of ['default', 'reset', 'none', 'gray', 'grey']) expect(parseColor(x)).toBe('default')
+  expect(parseColor('lila')).toBe(undefined)
+  expect(parseColor('')).toBe(undefined)
+  expect(gridColor('purple')).toBe('purple_FOR_SUBAGENTS_ONLY')
+  expect(gridColor('default')).toBe('promptBorder')
+})
+
+/** Motor mínimo: `$.state`, `$.store` y `/color` en memoria. */
+const fakeEngine = (on: any, saved?: string) => {
+  const state = new Map<string, { value: unknown; version: number }>()
+  const disk = new Map<string, unknown>(saved ? [['color', saved]] : [])
+  const ran: string[] = []
+  const id = (e: any) => JSON.stringify(e.key ?? e)
+  on('state.get', (_: unknown, e: any) => ({ value: state.get(id(e)) ?? { value: undefined, version: 0 } }))
+  on('state.set', (_: unknown, e: any) => {
+    const version = (state.get(id(e))?.version ?? 0) + 1
+    state.set(id(e), { value: e.value, version })
+    return { value: { isSet: true, version } }
+  })
+  on('store.get', (_: unknown, e: any) => ({ value: disk.get(e.key) }))
+  on('store.set', (_: unknown, e: any) => { disk.set(e.key, e.value); return { value: undefined } })
+  on('clock.every', () => ({ value: undefined }))
+  on('session.start', (_: unknown, e: any) => ({ cwd: e.cwd }))
+  on('command.run', (_: unknown, e: any) => {
+    ran.push(`${e.command} ${e.args}`)
+    return {} // como el motor real: `/color` no entrega su texto a los mods
+  })
+  return { disk, ran }
+}
+const settle = async (done: () => boolean) => {
+  for (let i = 0; i < 100 && !done(); i++) await new Promise(r => setTimeout(r, 1))
+}
+const start = { cwd: '/', surface: 'terminal', isInteractive: true } as const
+const COLOR = (args: string) => ({
+  command: 'color', args, origin: { kind: 'composer' }, presentation: { isFullscreen: true, columns: 120 },
+}) as any
+const frame = async ($: any) => {
+  const ui = await $.ui.mount(LINE(120, 3))
+  const t = await ui.find({ type: 'Text', text: /╭|┌/ })
+  await ui.unmount()
+  return t?.props?.color
+}
+
+test('al arrancar aplica el color guardado; sin guardar, purple', async ($, on) => {
+  const eng = fakeEngine(on)
+  await $.session.start(start)
+  await settle(() => eng.ran.length > 0)
+  expect(eng.ran).toEqual(['color purple'])
+  expect(await frame($)).toBe('purple_FOR_SUBAGENTS_ONLY')
+})
+
+test('al arrancar respeta el último color elegido', async ($, on) => {
+  const eng = fakeEngine(on, 'green')
+  await $.session.start(start)
+  await settle(() => eng.ran.length > 0)
+  expect(eng.ran).toEqual(['color green'])
+  expect(await frame($)).toBe('green_FOR_SUBAGENTS_ONLY')
+})
+
+test('sin persona al teclado no ejecuta /color', async ($, on) => {
+  const eng = fakeEngine(on, 'green')
+  await $.session.start({ ...start, surface: null, isInteractive: false })
+  await settle(() => eng.ran.length > 0)
+  expect(eng.ran).toEqual([])
+})
+
+test('/color guarda la elección y pinta el marco; un color inválido no', async ($, on) => {
+  const eng = fakeEngine(on)
+  for (const [args, want] of [['red', 'red'], ['lila', 'red'], ['reset', 'default'], ['blue', 'blue']] as const) {
+    await $.command.run(COLOR(args))
+    expect(eng.disk.get('color')).toBe(want)
+    expect(await frame($)).toBe(want === 'default' ? 'promptBorder' : `${want}_FOR_SUBAGENTS_ONLY`)
+  }
+})
+
+test('/color sin argumento elige uno, lo guarda y pinta el mismo', async ($, on) => {
+  const eng = fakeEngine(on, 'red')
+  await $.command.run(COLOR(''))
+  const saved = eng.disk.get('color') as string
+  expect(COLORS.includes(saved)).toBe(true)
+  expect(eng.ran).toEqual([`color ${saved}`])
+  expect(await frame($)).toBe(`${saved}_FOR_SUBAGENTS_ONLY`)
+})
+
+test('/clear vuelve a poner el color', async ($, on) => {
+  const eng = fakeEngine(on, 'green')
+  await $.command.run({ ...COLOR(''), command: 'clear' })
+  await settle(() => eng.ran.length > 1)
+  expect(eng.ran).toEqual(['clear ', 'color green'])
 })

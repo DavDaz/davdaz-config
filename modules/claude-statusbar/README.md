@@ -6,7 +6,10 @@ Claude Code plugin that draws two bars:
   clock, session duration and working state. Extra rows show running subagents and a
   high context warning.
 - **Below the prompt:** context usage, 5-hour and 7-day limits with their reset times,
-  and estimated cost.
+  and estimated cost. Its frame uses the session color.
+
+It also remembers the last `/color` on each machine and applies it when a session starts.
+Until one is chosen it uses `purple`; `/color default` turns it off.
 
 The source is in [`plugin/`](plugin/). Its text is in Spanish.
 

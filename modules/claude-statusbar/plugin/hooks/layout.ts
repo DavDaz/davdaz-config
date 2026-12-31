@@ -311,6 +311,23 @@ export const gridLine = (kind: 'top' | 'mid' | 'bottom', widths: readonly number
   return l + widths.map(w => '─'.repeat(w + 2)).join(m) + r
 }
 
+// ---------- color de la sesión ----------
+
+/** Los que acepta `/color`. */
+export const COLORS = ['red', 'blue', 'green', 'yellow', 'purple', 'orange', 'pink', 'cyan']
+const RESETS = ['default', 'reset', 'none', 'gray', 'grey']
+
+/** El color que deja `/color <args>`; undefined si no lo acepta. */
+export const parseColor = (args: string): string | undefined => {
+  const name = args.trim().toLowerCase()
+  if (RESETS.includes(name)) return 'default'
+  return COLORS.includes(name) ? name : undefined
+}
+
+/** Clave del tema con la que Claude Code pinta ese color de sesión. */
+export const gridColor = (name: string): string =>
+  name === 'default' ? 'promptBorder' : `${name}_FOR_SUBAGENTS_ONLY`
+
 // ---------- git y recortes ----------
 
 /** `5 files changed, 124 insertions(+), 37 deletions(-)` → cifras. */

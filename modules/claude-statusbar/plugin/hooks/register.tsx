@@ -3,8 +3,8 @@ import type { EngineInterface as Engine, Register } from 'claude-code'
 
 import type { Info, Usage } from '../types'
 import {
-  barPieces, clip, clock, countdown, duration, fitGrid, fitSegments, fmtTokens, gridLine, level,
-  parseShortstat, piecesWidth, prettyModel, resetClock, SEP, shortModel,
+  barPieces, clip, clock, COLORS, countdown, duration, fitGrid, fitSegments, fmtTokens, gridColor, gridLine, level,
+  parseColor, parseShortstat, piecesWidth, prettyModel, resetClock, SEP, shortModel,
 } from './layout'
 import type { Column, Fitted, Grid, Piece, Segment } from './layout'
 
@@ -22,8 +22,14 @@ const warned = atom({ plugin: 'statusbar', key: 'warned' } as const, [] as strin
   shape: 'warned-1',
 })
 
-/** Color de todas las líneas de la cuadrícula (rosa chicle). */
-const GRID = '#FF69B4'
+/** Color de sesión mientras no se haya elegido otro con `/color`. */
+const DEFAULT_COLOR = 'purple'
+const color = atom({ plugin: 'statusbar', key: 'color' } as const, DEFAULT_COLOR)
+/** `$.state` sobrevive a una recarga del mod: evita repetir `/color` en ella. */
+const colorApplied = atom({ plugin: 'statusbar', key: 'colorApplied' } as const, false)
+
+/** Marca las piezas que se pintan con el color de sesión al dibujar. */
+const GRID = 'session-color'
 
 // ---------- lecturas ----------
 
@@ -105,6 +111,20 @@ function fromSwitch($: Engine, e: { to_model?: string }) {
 async function fromClassic($: Engine, e: { effort?: { level?: string } }) {
   const eff = e.effort?.level
   if (typeof eff === 'string') await setInfo($, { effort: eff })
+}
+
+/** Repone el último color elegido, que Claude Code olvida en cada sesión nueva. */
+const restoreColor = async ($: Engine) => {
+  const saved = await $.store.get('color')
+  const name = (typeof saved === 'string' ? parseColor(saved) : undefined) ?? DEFAULT_COLOR
+  await update($, color, () => name)
+  if (name !== 'default') await $.command.run({ command: 'color', args: name })
+}
+
+const restoreAtStart = async ($: Engine) => {
+  if (await read($, colorApplied)) return
+  await update($, colorApplied, () => true)
+  await restoreColor($)
 }
 
 // ---------- avisos flotantes ----------
@@ -256,7 +276,7 @@ const fitRow = (build: (slots: number) => Column[], total: number): Grid => {
   return fitGrid(build(4), total, true, false)
 }
 
-/** Para ventanas muy estrechas: una sola línea de segmentos con `│` rosa. */
+/** Para ventanas muy estrechas: una sola línea de segmentos con `│` del color de sesión. */
 const flatRow = (columns: Column[], total: number): Fitted =>
   fitSegments(
     columns.flatMap(c => c.cells.slice(0, 1).map(s => ({ ...s, priority: c.priority, keep: c.keep }))),
@@ -284,6 +304,33 @@ export const register: Register = on => {
     const r = await next(e)
     void refreshAll($).catch(() => {})
     $.clock.every(15_000, () => refreshAll($))
+    // Sin await: el motor rechaza un comando que el arranque esté esperando.
+    if (e.isInteractive) void restoreAtStart($).catch(() => {})
+    return r
+  })
+
+  // Recuerda el color elegido. El motor no entrega el texto de `/color`, así que
+  // sin argumento (uno al azar) lo elige el mod, para saber cuál quedó.
+  on('command.run', { command: 'color' }, async ($, e, next) => {
+    let args = e.args
+    if (!args.trim()) {
+      const cur = await read($, color)
+      const others = COLORS.filter(c => c !== cur)
+      args = others[Math.floor(Math.random() * others.length)] ?? DEFAULT_COLOR
+    }
+    const r = await next({ ...e, args })
+    const name = parseColor(args)
+    if (name) {
+      await update($, color, () => name)
+      await $.store.set('color', name)
+    }
+    return r
+  })
+
+  // `/clear` abre una sesión nueva, sin color y sin pasar por `session.start`.
+  on('command.run', { command: 'clear' }, async ($, e, next) => {
+    const r = await next(e)
+    void restoreColor($).catch(() => {})
     return r
   })
 
@@ -403,8 +450,9 @@ export const register: Register = on => {
     const { columns, maxRows } = e.props
     if (maxRows < 1) return next(e)
 
-    const [u, t0] = await Promise.all([read($, usage), read($, now)])
+    const [u, t0, name] = await Promise.all([read($, usage), read($, now), read($, color)])
     const t = t0 || Date.now()
+    const grid = gridColor(name)
     const cols = Math.max(20, columns - 1)
 
     // Si alguna vez hay también un `statusLine` por comando, se dibuja debajo.
@@ -412,7 +460,7 @@ export const register: Register = on => {
 
     const piece = (p: Piece) => (
       <Text
-        color={(p.text === SEP ? GRID : p.color) as any}
+        color={(p.text === SEP || p.color === GRID ? grid : p.color) as any}
         backgroundColor={p.bg as any}
         bold={p.bold}
         dimColor={p.text === SEP ? false : p.dim}
@@ -421,9 +469,9 @@ export const register: Register = on => {
         {p.text}
       </Text>
     )
-    const v = <Text color={GRID}>│</Text>
+    const v = <Text color={grid as any}>│</Text>
     const hline = (kind: 'top' | 'bottom', widths: number[]) => (
-      <Box flexDirection="row"><Text color={GRID} wrap="truncate">{gridLine(kind, widths)}</Text></Box>
+      <Box flexDirection="row"><Text color={grid as any} wrap="truncate">{gridLine(kind, widths)}</Text></Box>
     )
 
     let body: JSX.Element[]

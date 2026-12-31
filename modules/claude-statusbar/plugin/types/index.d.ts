@@ -32,6 +32,8 @@ declare module 'claude-code' {
       info: Shaped<Info>
       tools: number
       warned: Shaped<string[]>
+      color: string
+      colorApplied: boolean
     }
   }
 }
