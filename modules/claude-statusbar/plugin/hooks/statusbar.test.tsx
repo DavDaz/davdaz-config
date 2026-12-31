@@ -310,3 +310,64 @@ test('la fila ⚡ muestra el total de subagentes; sin ninguno no sale', async ($
   await start()
   expect(await row(/⚡/)).toBe(false)
 })
+
+const topShows = async ($: any, text: RegExp) => {
+  const ui = await $.ui.mount({
+    plugin: 'statusbar', surface: 'terminal', component: 'AbovePrompt',
+    props: { hasSurvey: false, isCollapsed: false, isWorking: false, maxRows: 4, bodyColumns: 120 },
+  })
+  const found = (await ui.find({ type: 'Text', text })) !== undefined
+  await ui.unmount()
+  return found
+}
+
+test('un refresco con git lento no pisa el modelo recién elegido', async ($, on) => {
+  fakeEngine(on)
+  let model = 'claude-opus-5-6'
+  let readable = true
+  let gitCalls = 0
+  let release = () => {}
+  const gate = new Promise<void>(r => { release = r })
+  on('session.model', () => {
+    if (!readable) throw new Error('sin modelo')
+    return { value: model } as never
+  })
+  on('session.cwd', () => ({ value: '/tmp/repo' }) as never)
+  on('process.run', async () => {
+    gitCalls++
+    await gate
+    return { value: { exitCode: 0, stdout: 'main\n', stderr: '' } } as never
+  })
+  on('turn.step', async function* () {
+    return { turnId: 't', index: 0, answer: '', toolUses: [], stopReason: 'end_turn' } as never
+  })
+  await $.session.start({ ...start, isInteractive: false } as never)
+  await settle(() => gitCalls > 0)
+
+  model = 'claude-sonnet-5-6'
+  readable = false // sin relecturas que lo corrijan: se ve lo guardado
+  for await (const _ of $.turn.step({ turnId: 't', index: 0, model, messageCount: 1 } as never)) { /* consume */ }
+  release()
+  await settle(() => gitCalls > 1)
+  await new Promise(r => setTimeout(r, 20))
+  expect(await topShows($, /Sonnet/)).toBe(true)
+  expect(await topShows($, /main/)).toBe(true)
+})
+
+const said = (text: string, door = 'command') => ({
+  door, origin: { kind: 'engine' }, uuid: 'u',
+  message: { type: 'user', role: 'user', content: [{ type: 'text', text }] },
+}) as never
+
+test('/effort se refleja al terminar, sin esperar al próximo mensaje', async ($, on) => {
+  fakeEngine(on)
+  on('session.append', (_, e, next) => next(e))
+  await $.session.append(said('<local-command-stdout>Set effort level to high (this session only): x</local-command-stdout>'))
+  await new Promise(r => setTimeout(r, 20))
+  expect(await topShows($, /^ high$/)).toBe(true)
+  // Ni el texto de una persona ni otro comando lo cambian.
+  await $.session.append(said('<local-command-stdout>Set effort level to low</local-command-stdout>', 'prompt'))
+  await $.session.append(said('<local-command-stdout>Session color set to: red</local-command-stdout>'))
+  await new Promise(r => setTimeout(r, 20))
+  expect(await topShows($, /^ high$/)).toBe(true)
+})

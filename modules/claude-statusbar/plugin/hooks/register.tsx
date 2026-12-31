@@ -70,8 +70,9 @@ const refreshUsage = async ($: Engine) => {
 }
 
 const refreshInfo = async ($: Engine) => {
+  // El modelo se guarda ya: si esperase a git, pisaría un cambio hecho entretanto.
+  try { await setInfo($, { model: await $.session.model() }) } catch { /* */ }
   const patch: Partial<Info> = {}
-  try { patch.model = await $.session.model() } catch { /* */ }
   try {
     const cwd: string = await $.session.cwd()
     patch.folder = cwd.split('/').filter(Boolean).pop() ?? '/'
@@ -111,6 +112,9 @@ async function fromClassic($: Engine, e: { effort?: { level?: string } }) {
   const eff = e.effort?.level
   if (typeof eff === 'string') await setInfo($, { effort: eff })
 }
+
+/** Lo que `/effort` deja escrito al terminar, también desde su selector. */
+const EFFORT_SET = /^<local-command-stdout>Set effort level to (low|medium|high|xhigh|max)\b/
 
 /** Repone el último color elegido, que Claude Code olvida en cada sesión nueva. */
 const restoreColor = async ($: Engine) => {
@@ -367,6 +371,18 @@ export const register: Register = on => {
   on('classic.UserPromptSubmit', ($, e, next) => { void fromClassic($, e).catch(() => {}); return next(e) })
   on('classic.PostToolUse', ($, e, next) => { void fromClassic($, e).catch(() => {}); return next(e) })
   on('classic.Stop', ($, e, next) => { void fromClassic($, e).catch(() => {}); return next(e) })
+
+  // `/effort` no lanza ningún evento propio y `command.run` no entrega su texto:
+  // el nivel elegido sólo se lee en la fila que deja en la conversación.
+  on('session.append', { door: 'command' }, ($, e, next) => {
+    if (!e.agentId) {
+      for (const b of e.message.content) {
+        const level = b.type === 'text' ? EFFORT_SET.exec(String(b.text))?.[1] : undefined
+        if (level) void setInfo($, { effort: level }).catch(() => {})
+      }
+    }
+    return next(e)
+  })
 
   // La línea animada, en español y con el número de herramientas del turno.
   on('ui.render', { component: 'Spinner' }, async ($, e, next) => {
