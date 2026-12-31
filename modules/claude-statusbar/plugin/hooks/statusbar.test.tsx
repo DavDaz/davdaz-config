@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { bar, barPieces, clip, COLORS, countdown, fitGrid, fitSegments, gridColor, gridLine, parseColor, parseShortstat, piecesWidth, prettyModel, resetClock } from './layout'
+import { bar, barPieces, cacheLeft, clip, COLORS, countdown, fitGrid, fitSegments, gridColor, gridLine, parseColor, parseShortstat, piecesWidth, prettyModel, resetClock } from './layout'
 import type { Column, Grid, Segment } from './layout'
 
 const seg = (id: string, priority: number, full: string, compact?: string, keep = false): Segment => ({
@@ -370,4 +370,87 @@ test('/effort se refleja al terminar, sin esperar al próximo mensaje', async ($
   await $.session.append(said('<local-command-stdout>Session color set to: red</local-command-stdout>'))
   await new Promise(r => setTimeout(r, 20))
   expect(await topShows($, /^ high$/)).toBe(true)
+})
+
+test('cuenta atrás de la caché: minutos, menos de uno y vencida', async () => {
+  expect(cacheLeft(42 * 60_000 + 59_000, 0)).toBe('42m')
+  expect(cacheLeft(60 * 60_000, 0)).toBe('1h00m')
+  expect(cacheLeft(59_000, 0)).toBe('<1m')
+  expect(cacheLeft(1000, 1000)).toBe('')
+  expect(cacheLeft(undefined, 0)).toBe('')
+})
+
+const bottomTexts = async ($: any, promptCache?: object) => {
+  await $.session.measure({
+    context: { window: 200_000, tokens: 84_000, percent: 42 }, rateLimits: [], changed: ['promptCache'],
+    ...(promptCache ? { promptCache } : {}),
+  })
+  const ui = await $.ui.mount(LINE(200, 3))
+  const has = async (text: RegExp) => (await ui.find({ type: 'Text', text })) !== undefined
+  const out = { chip: await has(/CACHÉ/), left: await has(/ 42m$/), cold: await has(/ frío$/), tokens: await has(/ · 85k$/), ctx: await has(/42%/) }
+  await ui.unmount()
+  return out
+}
+
+test('la celda CACHÉ: viva, vencida y sin datos', async ($, on) => {
+  fakeEngine(on)
+  on('session.measure', (_: unknown, e: any) => ({ changed: e.changed }))
+  const base = { ttl: '1h', recacheTokens: 85_000 }
+  const live = { ...base, isWarm: true, expiresAt: Date.now() + 42 * 60_000 + 30_000 }
+  expect(await bottomTexts($, live)).toEqual({ chip: true, left: true, cold: false, tokens: false, ctx: true })
+  // Venció después de la última medición: `isWarm` quedó viejo, manda la hora.
+  expect(await bottomTexts($, { ...live, expiresAt: Date.now() - 1000 })).toEqual({ chip: true, left: false, cold: true, tokens: true, ctx: true })
+  expect(await bottomTexts($, { ...base, isWarm: false })).toEqual({ chip: true, left: false, cold: true, tokens: true, ctx: true })
+  expect(await bottomTexts($)).toEqual({ chip: false, left: false, cold: false, tokens: false, ctx: true })
+})
+
+test('el estilo de salida sale arriba; el predeterminado no', async ($, on) => {
+  fakeEngine(on)
+  let outputStyle: string | undefined = 'Gentleman'
+  on('settings.read', () => ({ value: { outputStyle } }) as never)
+  const reload = async () => {
+    await $.session.start({ ...start, isInteractive: false } as never)
+    await new Promise(r => setTimeout(r, 30))
+  }
+  await reload()
+  expect(await topShows($, /✎ Gentleman/)).toBe(true)
+  for (const x of ['default', undefined]) {
+    outputStyle = x
+    await reload()
+    expect(await topShows($, /✎/)).toBe(false)
+  }
+})
+
+test('el % de la caché es el de la última petición principal', async ($, on) => {
+  fakeEngine(on)
+  on('session.measure', (_: unknown, e: any) => ({ changed: e.changed }))
+  let usage: object | null = null
+  on('turn.step', async function* () {
+    return { turnId: 't', index: 0, answer: '', toolUses: [], stopReason: 'end_turn', usage } as never
+  })
+  const tokens = (read: number, write: number, input: number) => ({
+    model: 'm', output_tokens: 5, input_tokens: input, cache_read_input_tokens: read, cache_creation_input_tokens: write,
+  })
+  const step = async (u: object | null, extra = {}) => {
+    usage = u
+    for await (const _ of $.turn.step({ turnId: 't', index: 0, model: 'm', messageCount: 1, ...extra } as never)) { /* consume */ }
+    await new Promise(r => setTimeout(r, 20))
+  }
+  const shows = async (text: RegExp) => {
+    const ui = await $.ui.mount(LINE(200, 3))
+    const found = (await ui.find({ type: 'Text', text })) !== undefined
+    await ui.unmount()
+    return found
+  }
+  const live = { isWarm: true, ttl: '1h', expiresAt: Date.now() + 42 * 60_000 + 30_000 }
+  await bottomTexts($, live)
+  expect(await shows(/%$/)).toBe(true) // CTX
+  await step(tokens(979, 20, 1))
+  expect(await shows(/^ 97%$/)).toBe(true)
+  expect(await shows(/^ 42m$/)).toBe(true)
+  await step(tokens(0, 100, 0), { agentId: 'a1' }) // un subagente no cuenta
+  await step(null) // una petición fallida tampoco
+  expect(await shows(/^ 97%$/)).toBe(true)
+  await bottomTexts($, { ...live, isWarm: false })
+  expect(await shows(/^ 97%$/)).toBe(false)
 })

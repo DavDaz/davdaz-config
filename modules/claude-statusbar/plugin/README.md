@@ -3,7 +3,12 @@
 Mod de Claude Code que dibuja una barra de estado bajo el input con el modelo y su esfuerzo,
 los subagentes en marcha, la carpeta y rama de git,
 si Claude está trabajando, la hora y la duración de la sesión, el uso del contexto, las
-ventanas de límite de 5 horas y semanal con su cuenta atrás, y el coste estimado.
+ventanas de límite de 5 horas y semanal con su cuenta atrás, el estado de la caché y el coste
+estimado. Junto al modelo muestra el estilo de salida, si no es el predeterminado.
+
+`CACHÉ 97% ● 42m` es la parte de la última petición que salió de la caché del prompt y lo que le
+queda antes de vencer; `CACHÉ ○ frío · 85k` indica que venció y
+cuántos tokens volverá a guardar el próximo mensaje.
 
 Se adapta al ancho de la terminal: con espacio usa dos filas; al estrechar, compacta y luego
 oculta primero lo menos importante, sin cortar nunca un elemento a la mitad.

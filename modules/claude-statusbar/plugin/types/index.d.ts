@@ -1,5 +1,13 @@
 export type Limit = { pct: number; resetsAt?: string }
 
+export type Cache = {
+  isWarm: boolean
+  expiresAt?: number
+  ttl: '5m' | '1h'
+  /** Tokens que se vuelven a cachear si se enfría. */
+  recacheTokens?: number
+}
+
 export type Usage = {
   ctxPct?: number
   ctxTokens?: number
@@ -7,6 +15,9 @@ export type Usage = {
   fiveHour?: Limit
   sevenDay?: Limit
   costUsd?: number
+  cache?: Cache
+  /** % de la entrada de la última petición que salió de la caché. */
+  cacheHit?: number
   startedAt?: number
 }
 
@@ -19,6 +30,8 @@ export type Info = {
   branch: string
   subagents: number
   effort: string
+  /** Estilo de salida; vacío si es el predeterminado. */
+  style: string
   diff?: Diff
   agents: RunningAgent[]
 }

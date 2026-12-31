@@ -2,11 +2,12 @@
 
 The **duo** status bar: a Claude Code plugin that draws two bars:
 
-- **Above the prompt:** model and effort, folder, git branch and diff,
+- **Above the prompt:** model and effort, output style, folder, git branch and diff,
   clock, session duration and working state. Extra rows show running subagents and a
   high context warning.
 - **Below the prompt:** context usage, 5-hour and 7-day limits with their reset times,
-  and estimated cost. Its frame uses the session color.
+  prompt cache hit rate and countdown (or the tokens to
+  cache again once it expires), and estimated cost. Its frame uses the session color.
 
 It also remembers the last `/color` on each machine and applies it when a session starts.
 Until one is chosen it uses `purple`; `/color default` turns it off.

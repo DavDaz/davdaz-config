@@ -79,6 +79,13 @@ export const duration = (ms: number): string => {
   return h > 0 ? `${h}h${String(m % 60).padStart(2, '0')}m` : `${m}m`
 }
 
+/** Lo que le queda a la caché: `42m`, `<1m`; vacío si venció o no hay. */
+export const cacheLeft = (expiresAt: number | undefined, now: number): string => {
+  const ms = (expiresAt ?? 0) - now
+  if (expiresAt === undefined || ms <= 0) return ''
+  return ms < 60_000 ? '<1m' : duration(ms)
+}
+
 export const clock = (now: number): string => {
   const d = new Date(now)
   return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`

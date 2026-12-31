@@ -1,21 +1,21 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface as Engine, Register } from 'claude-code'
 
-import type { Info, Usage } from '../types'
+import type { Cache, Info, Usage } from '../types'
 import {
-  barPieces, clip, clock, COLORS, countdown, duration, fitGrid, fitSegments, fmtTokens, gridColor, gridLine, level,
+  barPieces, cacheLeft, clip, clock, COLORS, countdown, duration, fitGrid, fitSegments, fmtTokens, gridColor, gridLine, level,
   parseColor, parseShortstat, piecesWidth, prettyModel, resetClock, SEP, shortModel,
 } from './layout'
 import type { Column, Fitted, Grid, Piece, Segment } from './layout'
 
 const now = atom({ plugin: 'statusbar', key: 'now' } as const, 0)
 const usage = atom({ plugin: 'statusbar', key: 'usage' } as const, { ctxWindow: 200_000 } as Usage, {
-  shape: 'usage-1',
+  shape: 'usage-3',
 })
 const info = atom(
   { plugin: 'statusbar', key: 'info' } as const,
-  { model: '', folder: '', branch: '', subagents: 0, effort: '', agents: [] } as Info,
-  { shape: 'info-4' },
+  { model: '', folder: '', branch: '', subagents: 0, effort: '', style: '', agents: [] } as Info,
+  { shape: 'info-5' },
 )
 const tools = atom({ plugin: 'statusbar', key: 'tools' } as const, 0)
 const warned = atom({ plugin: 'statusbar', key: 'warned' } as const, [] as string[], {
@@ -45,15 +45,18 @@ const readUsage = (u: {
   context: { percent?: number; tokens?: number; window: number }
   rateLimits: readonly { kind: string; percentUsed: number; resetsAt?: string }[]
   cost?: { usd: number }
+  promptCache?: Cache
   startedAt?: number
 }): Partial<Usage> => {
   const five = u.rateLimits.find(r => r.kind === 'five_hour')
   const seven = u.rateLimits.find(r => r.kind === 'seven_day')
+  const pc = u.promptCache
   const out: Partial<Usage> = {
     ctxPct: u.context.percent,
     ctxTokens: u.context.tokens,
     ctxWindow: u.context.window,
     costUsd: u.cost?.usd,
+    cache: pc && { isWarm: pc.isWarm, expiresAt: pc.expiresAt, ttl: pc.ttl, recacheTokens: pc.recacheTokens },
   }
   if (five) out.fiveHour = { pct: five.percentUsed, resetsAt: five.resetsAt }
   if (seven) out.sevenDay = { pct: seven.percentUsed, resetsAt: seven.resetsAt }
@@ -73,6 +76,10 @@ const refreshInfo = async ($: Engine) => {
   // El modelo se guarda ya: si esperase a git, pisaría un cambio hecho entretanto.
   try { await setInfo($, { model: await $.session.model() }) } catch { /* */ }
   const patch: Partial<Info> = {}
+  try {
+    const style = await $.settings.read({ key: 'outputStyle' })
+    patch.style = typeof style === 'string' && style !== 'default' ? style : ''
+  } catch { /* */ }
   try {
     const cwd: string = await $.session.cwd()
     patch.folder = cwd.split('/').filter(Boolean).pop() ?? '/'
@@ -196,6 +203,27 @@ const limitSeg = (
   }
 }
 
+/** La caché del prompt: cuánto le queda o, si venció, lo que cuesta rehacerla. */
+const cacheSeg = (c: Cache, hit: number | undefined, t: number): Segment => {
+  const left = c.isWarm ? cacheLeft(c.expiresAt, t) : ''
+  const label = chip('CACHÉ', 'autoAccept')
+  if (left) {
+    // Aviso cuando queda menos de una quinta parte de su vida.
+    const isLow = (c.expiresAt ?? 0) - t < (c.ttl === '1h' ? 12 : 1) * 60_000
+    const color = isLow ? 'warning' : 'success'
+    // Al revés que en los límites: aquí un porcentaje alto es bueno.
+    const pct: Piece[] = hit === undefined ? []
+      : [{ text: ` ${hit}%`, color: hit >= 80 ? 'success' : hit >= 50 ? 'warning' : 'error', bold: true }]
+    return { id: 'cache', priority: 30, full: [label, ...pct, { text: ' ●', color }, { text: ` ${left}`, color, bold: true }] }
+  }
+  const cold: Piece[] = [label, dim(' ○'), dim(' frío')]
+  return {
+    id: 'cache', priority: 30,
+    full: c.recacheTokens ? [...cold, dim(` · ${fmtTokens(c.recacheTokens)}`)] : cold,
+    compact: cold,
+  }
+}
+
 const DOT = ' · '
 
 /** Línea de arriba, minimalista: izquierda quién/dónde, derecha cuándo/estado. */
@@ -207,6 +235,7 @@ const topLine = (i: Info, u: Usage, t: number, isWorking: boolean, cols: number)
     compact: [{ text: `◆ ${model}`, color: 'claude', bold: true }],
     tiny: [{ text: `◆ ${shortModel(model)}`, color: 'claude', bold: true }],
   }
+  const styleSegs: Segment[] = i.style ? [{ id: 'style', priority: 20, full: [dim(`✎ ${i.style}`)] }] : []
   const d = i.diff
   const diffFull: Piece[] = d
     ? [{ text: ' ' }, { text: `+${d.add}`, color: 'success' }, { text: ` −${d.del}`, color: 'error' }, dim(` ${d.files}a`)]
@@ -225,7 +254,7 @@ const topLine = (i: Info, u: Usage, t: number, isWorking: boolean, cols: number)
   const rightSmall: Piece[] = [{ text: clock(t), bold: true }, { text: ' ' }, state]
 
   const right = piecesWidth(rightFull) + 4 + piecesWidth([...modelSeg.tiny!]) <= cols ? rightFull : rightSmall
-  const left = fitSegments([modelSeg, folderSeg], Math.max(8, cols - piecesWidth(right) - 2), false, DOT)
+  const left = fitSegments([modelSeg, ...styleSegs, folderSeg], Math.max(8, cols - piecesWidth(right) - 2), false, DOT)
   return { left: left.pieces, right }
 }
 
@@ -254,6 +283,7 @@ const bottomColumns = (u: Usage, t: number, slots: number): Column[] => {
     { id: '5h', priority: 85, cells: [limitSeg('5h', '5H', 'autoAccept', 85, u.fiveHour, t, Math.max(4, slots - 2))] },
     { id: '7d', priority: 80, cells: [limitSeg('7d', '7D', 'autoAccept', 80, u.sevenDay, t, Math.max(4, slots - 2))] },
   ]
+  if (u.cache) cols.push({ id: 'cache', priority: 30, cells: [cacheSeg(u.cache, u.cacheHit, t)] })
   if (u.costUsd !== undefined && u.costUsd > 0) {
     const c = `~$${u.costUsd.toFixed(2)}`
     cols.push({
@@ -332,7 +362,7 @@ export const register: Register = on => {
   })
 
   on('session.measure', async ($, e, next) => {
-    const patch = readUsage({ context: e.context, rateLimits: e.rateLimits, cost: e.cost })
+    const patch = readUsage({ context: e.context, rateLimits: e.rateLimits, cost: e.cost, promptCache: e.promptCache })
     await update($, usage, v => ({ ...v, ...patch }))
     void read($, usage).then(u => checkWarnings($, u, Date.now())).catch(() => {})
     return next(e)
@@ -360,7 +390,17 @@ export const register: Register = on => {
     const patch: Partial<Info> = { model: e.model }
     if (typeof e.effort === 'string') patch.effort = e.effort
     void setInfo($, patch).catch(() => {})
-    return yield* next(e)
+    const r = yield* next(e)
+    // Sólo la conversación principal: cada subagente tiene su propia caché.
+    if (!e.agentId && r.usage) {
+      const { input_tokens, cache_read_input_tokens: hits, cache_creation_input_tokens } = r.usage
+      const total = input_tokens + hits + cache_creation_input_tokens
+      if (total > 0) {
+        const cacheHit = Math.floor((hits / total) * 100)
+        void update($, usage, v => ({ ...v, cacheHit })).catch(() => {})
+      }
+    }
+    return r
   })
 
   // Cambios de modelo (p. ej. opusplan al entrar o salir del modo plan).
