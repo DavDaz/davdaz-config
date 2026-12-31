@@ -17,9 +17,13 @@ Claude", "aplica todo". The agent follows [AGENTS.md](AGENTS.md) and the module'
 
 | Module | Kind | What it sets up |
 | --- | --- | --- |
-| [claude-statusbar](modules/claude-statusbar/README.md) | code | Claude Code bars above and below the prompt |
+| [claude-statusbar](modules/claude-statusbar/README.md) | code | **duo**: Claude Code bars above and below the prompt |
+| [claude-statusbar-box](modules/claude-statusbar-box/README.md) | declarative | **box**: one boxed Claude Code bar below the prompt |
 | [herdr](modules/herdr/README.md) | declarative | herdr keys (`alt` and `alt+shift` + `hjkl`), theme and UI |
 | [omarchy-navigation](modules/omarchy-navigation/README.md) | declarative | Omarchy window focus and swap with `super` + `hjkl` |
+
+`duo` and `box` are alternatives: apply only one. Ask for it by name, for example "aplica
+la barra box". If none is named, or for "aplica todo", use `duo`.
 
 ## Layout
 
