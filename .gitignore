@@ -1,0 +1,8 @@
+*.bak
+*.bak.*
+*.log
+*.sock
+.env
+.env.*
+.credentials.json
+node_modules/

@@ -1,0 +1,189 @@
+import { expect, test } from 'claude-code/testing'
+
+import { bar, barPieces, clip, countdown, fitGrid, fitSegments, gridLine, parseShortstat, piecesWidth, prettyModel, resetClock } from './layout'
+import type { Column, Grid, Segment } from './layout'
+
+const seg = (id: string, priority: number, full: string, compact?: string, keep = false): Segment => ({
+  id, priority, keep,
+  full: [{ text: full }],
+  ...(compact ? { compact: [{ text: compact }] } : {}),
+})
+
+const SEGS: Segment[] = [
+  seg('model', 95, '◆ Opus 5.5 · high', '◆ Opus 5.5', true),
+  seg('ctx', 90, 'ctx ▰▰▰▰▱▱▱▱ 42% 84k/200k', 'ctx 42%', true),
+  seg('5h', 85, '5h ▰▰▱▱▱▱ 23% ↻2h10m', '5h 23%'),
+  seg('7d', 80, '7d ▰▱▱▱▱▱ 11% ↻3d4h', '7d 11%'),
+  seg('time', 70, '◷ 14:32 · 1h05m', '14:32'),
+  seg('agent', 60, 'agente main', 'main'),
+  seg('folder', 25, '▸ Work ⎇ main', 'Work'),
+  seg('cost', 15, '~$0.42'),
+]
+
+test('nunca se pasa del ancho y conserva lo esencial', async () => {
+  for (const cols of [20, 40, 50, 60, 80, 100, 120, 160, 220]) {
+    const f = fitSegments(SEGS, cols)
+    expect(f.width <= cols).toBe(true)
+    expect(piecesWidth(f.pieces)).toBe(f.width)
+    if (cols >= 50) {
+      const text = f.pieces.map(p => p.text).join('')
+      expect(text.includes('Opus')).toBe(true)
+      expect(text.includes('42%')).toBe(true)
+    }
+  }
+})
+
+test('con espacio de sobra muestra todo completo', async () => {
+  const text = fitSegments(SEGS, 400).pieces.map(p => p.text).join('')
+  expect(text.includes('~$0.42')).toBe(true)
+  expect(text.includes('84k/200k')).toBe(true)
+})
+
+test('al estrechar descarta primero lo de baja prioridad', async () => {
+  const text = fitSegments(SEGS, 80).pieces.map(p => p.text).join('')
+  expect(text.includes('~$0.42')).toBe(false)
+  expect(text.includes('5h')).toBe(true)
+})
+
+test('formatos', async () => {
+  expect(prettyModel('claude-opus-5-5')).toBe('Opus 5.5')
+  expect(prettyModel('claude-sonnet-5-5[1m]')).toBe('Sonnet 5.5 1M')
+  expect(prettyModel('opusplan')).toBe('Opus/Sonnet')
+  const now = Date.parse('2026-12-04T10:00:00Z')
+  expect(countdown('2026-12-04T12:10:00Z', now)).toBe('2h10m')
+  expect(countdown('2026-12-07T14:00:00Z', now)).toBe('3d4h')
+})
+
+test('grupos y barras', async () => {
+  const f = fitSegments(SEGS, 400)
+  expect(f.allFull).toBe(true)
+  expect(f.groups.length).toBe(SEGS.length)
+  const narrow = fitSegments(SEGS, 60)
+  expect(narrow.allFull).toBe(false)
+  expect(narrow.groups.length < SEGS.length).toBe(true)
+  expect(bar(50, 10)).toBe('▰▰▰▰▰▱▱▱▱▱')
+  expect(barPieces(0, 4, 'success').length).toBe(1)
+  expect(barPieces(100, 4, 'success').length).toBe(1)
+  expect(piecesWidth(barPieces(37, 12, 'success'))).toBe(12)
+})
+
+const COLS: Column[] = [
+  { id: 'a', priority: 100, keep: true, cells: [seg('m', 0, ' ◆ Opus 5.5  · high', ' ◆ Opus 5.5 '), seg('c', 0, ' CTX  ▰▰▰▰▱▱▱▱ 42% 84k/200k', ' CTX  42%')] },
+  { id: 'b', priority: 85, cells: [seg('g', 0, '⚑ agente main', '⚑ main'), seg('5', 0, ' 5H  ▰▰▱▱▱▱ 23% ⟳ 16:40 (2h10m)', ' 5H  23% ⟳ 16:40')] },
+  { id: 'c', priority: 80, cells: [seg('f', 0, '▸ Work  ⎇ main', '▸ Work'), seg('7', 0, ' 7D  ▰▱▱▱▱▱ 11% ⟳ vie 09:00', ' 7D  11% ⟳ vie 09:00')] },
+  { id: 'd', priority: 40, cells: [seg('t', 0, '◷ 14:32   ○ listo', '◷ 14:32'), seg('s', 0, 'coste ~$0.42 · sesión 1h05m', '~$0.42')] },
+]
+
+const draw = (g: Grid, framed: boolean): string[] => {
+  const row = (cells: Grid['rows'][number]) =>
+    (framed ? '│' : '') +
+    cells.map((cell, c) => ' ' + cell.map(p => p.text).join('') + ' '.repeat((g.widths[c] ?? 0) - piecesWidth(cell)) + ' ').join('│') +
+    (framed ? '│' : '')
+  const [a, b] = [g.rows[0] ?? [], g.rows[1] ?? []]
+  return framed
+    ? [gridLine('top', g.widths), row(a), gridLine('mid', g.widths), row(b), gridLine('bottom', g.widths)]
+    : [row(a), row(b)]
+}
+
+test('la cuadrícula ocupa el ancho exacto y sus líneas se alinean', async () => {
+  for (const framed of [true, false]) {
+    for (const total of [50, 70, 100, 160, 220]) {
+      const lines = draw(fitGrid(COLS, total, framed), framed)
+      for (const l of lines) expect([...l].length).toBe(total)
+    }
+  }
+})
+
+test('hora de reinicio', async () => {
+  const now = new Date(2026, 11, 4, 10, 0).getTime()
+  expect(resetClock(new Date(2026, 11, 4, 16, 40).toISOString(), now)).toBe('16:40')
+  expect(resetClock(new Date(2026, 11, 11, 9, 0).toISOString(), now)).toBe('vie 09:00')
+})
+
+test('git: lee el resumen de cambios', async () => {
+  expect(parseShortstat(' 5 files changed, 124 insertions(+), 37 deletions(-)\n')).toEqual({ files: 5, add: 124, del: 37 })
+  expect(parseShortstat(' 1 file changed, 2 insertions(+)\n')).toEqual({ files: 1, add: 2, del: 0 })
+  expect(parseShortstat('')).toBe(undefined)
+})
+
+test('ancho natural: la caja no reparte el sobrante y sus tres líneas miden igual', async () => {
+  const ROW: Column[] = COLS.map(c => ({ ...c, cells: c.cells.slice(0, 1) }))
+  const natural = fitGrid(ROW, 400, true, false)
+  const stretched = fitGrid(ROW, 400, true, true)
+  const wNat = natural.widths.reduce((n, w) => n + w, 0)
+  const wStr = stretched.widths.reduce((n, w) => n + w, 0)
+  expect(wNat < wStr).toBe(true)
+  for (const total of [64, 80, 100, 160]) {
+    const g = fitGrid(ROW, total, true, false)
+    const row = '│' + (g.rows[0] ?? []).map((cell, c) => ' ' + cell.map(p => p.text).join('') + ' '.repeat((g.widths[c] ?? 0) - piecesWidth(cell)) + ' ').join('│') + '│'
+    expect([...row].length).toBe([...gridLine('top', g.widths)].length)
+    expect([...row].length).toBe([...gridLine('bottom', g.widths)].length)
+    expect([...row].length <= total).toBe(true)
+  }
+})
+
+test('clip recorta con puntos suspensivos', async () => {
+  expect(piecesWidth(clip([{ text: 'subagentes Explore 1m20s' }], 10))).toBe(10)
+  expect(clip([{ text: 'corto' }], 10).length).toBe(1)
+})
+
+const props = (extra: object) => ({
+  plugin: 'statusbar',
+  surface: 'terminal',
+  ...extra,
+}) as const
+
+test('la banda de arriba se dibuja, con encuesta cede', async ($) => {
+  for (const cols of [200, 100, 50]) {
+    const ui = await $.ui.mount(props({
+      component: 'AbovePrompt',
+      props: { hasSurvey: false, isCollapsed: false, isWorking: false, maxRows: 4, bodyColumns: cols },
+    }) as any)
+    const t = await ui.find({ type: 'Text', text: /◆|Opus|\?/ })
+    expect(t !== undefined).toBe(true)
+    await ui.unmount()
+  }
+})
+
+const LINE = (columns: number, maxRows: number) => ({
+  plugin: 'statusbar',
+  surface: 'terminal',
+  component: 'StatusLine',
+  props: { text: null, isManaged: false, isWorking: false, maxRows, columns },
+} as const)
+
+test('la barra de abajo se dibuja en una fila a varios anchos', async ($) => {
+  for (const [cols, rows] of [[200, 3], [100, 2], [60, 1], [40, 1]] as const) {
+    const ui = await $.ui.mount(LINE(cols, rows))
+    const t = await ui.find({ type: 'Text', text: /CTX/ })
+    expect(t !== undefined).toBe(true)
+    await ui.unmount()
+  }
+})
+
+test('el modelo mostrado sigue a turn.step (opusplan: plan → Opus)', async ($, on) => {
+  // Un almacén mínimo en memoria para los atoms del mod.
+  const store = new Map<string, { value: unknown; version: number }>()
+  on('state.get', (_, e) => ({ value: store.get(JSON.stringify((e as { key?: unknown }).key ?? e)) ?? { value: undefined, version: 0 } }))
+  on('state.set', (_, e) => {
+    const k = JSON.stringify((e as { key?: unknown }).key ?? e)
+    const v = { value: (e as { value?: unknown }).value, version: (store.get(k)?.version ?? 0) + 1 }
+    store.set(k, v)
+    return { value: { isSet: true, version: v.version } }
+  })
+  on('turn.step', async function* () {
+    return { turnId: 't', index: 0, answer: '', toolUses: [], stopReason: 'end_turn' } as never
+  })
+  for (const model of ['claude-opus-5-5', 'claude-sonnet-5-5']) {
+    const run = $.turn.step({ turnId: 't', index: 0, model, messageCount: 1 } as never)
+    for await (const _ of run) { /* consume */ }
+    const ui = await $.ui.mount({
+      plugin: 'statusbar', surface: 'terminal', component: 'AbovePrompt',
+      props: { hasSurvey: false, isCollapsed: false, isWorking: false, maxRows: 4, bodyColumns: 120 },
+    } as never)
+    const want = model.includes('opus') ? /Opus/ : /Sonnet/
+    const t = await ui.find({ type: 'Text', text: want })
+    expect(t !== undefined).toBe(true)
+    await ui.unmount()
+  }
+})

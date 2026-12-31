@@ -1,0 +1,11 @@
+{
+  "name": "davdaz-config",
+  "owner": { "name": "davdaz" },
+  "plugins": [
+    {
+      "name": "statusbar",
+      "source": "./modules/claude-statusbar/plugin",
+      "description": "Barra de estado adaptativa para Claude Code"
+    }
+  ]
+}

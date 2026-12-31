@@ -1,0 +1,33 @@
+# davdaz-config
+
+My personal setup, split into independent modules that an agent can apply on any machine.
+
+## Use it on another machine
+
+```sh
+git clone git@github.com:DavDaz/davdaz-config.git
+cd davdaz-config
+claude
+```
+
+Then ask for what you want: "aplica la configuración de herdr", "aplica la barra de
+Claude", "aplica todo". The agent follows [AGENTS.md](AGENTS.md) and the module's README.
+
+## Modules
+
+| Module | Kind | What it sets up |
+| --- | --- | --- |
+| [claude-statusbar](modules/claude-statusbar/README.md) | code | Claude Code bars above and below the prompt |
+| [herdr](modules/herdr/README.md) | declarative | herdr keys (`alt` and `alt+shift` + `hjkl`), theme and UI |
+| [omarchy-navigation](modules/omarchy-navigation/README.md) | declarative | Omarchy window focus and swap with `super` + `hjkl` |
+
+## Layout
+
+```text
+AGENTS.md                      rules for the agent applying or adding modules
+.claude-plugin/marketplace.json  lists the Claude Code plugins kept in this repo
+modules/<name>/
+  README.md                    what it does, how to apply, verify and undo it
+  files/                       declarative: config files or snippets, as they are
+  plugin/                      code: a plugin with its source and tests
+```

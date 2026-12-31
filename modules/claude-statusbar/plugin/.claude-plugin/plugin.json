@@ -1,0 +1,8 @@
+{
+  "name": "statusbar",
+  "version": "0.1.0",
+  "description": "Barra de estado adaptativa: modelo, agente, contexto, límites 5h/7d, hora y más",
+  "author": { "name": "davdaz" },
+  "license": "MIT",
+  "types": "./types/index.d.ts"
+}
