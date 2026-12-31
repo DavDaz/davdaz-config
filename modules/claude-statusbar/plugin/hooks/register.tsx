@@ -235,23 +235,23 @@ const bottomColumns = (u: Usage, t: number, slots: number): Column[] => {
   const ctxSeg: Segment = ctxPct === undefined
     ? {
       id: 'ctx', priority: 90, keep: true,
-      full: [chip('CTX', 'suggestion'), { text: ' ' }, ...barPieces(0, slots, 'success'), dim(` — de ${fmtTokens(u.ctxWindow)}`)],
-      compact: [chip('CTX', 'suggestion'), dim(` — de ${fmtTokens(u.ctxWindow)}`)],
-      tiny: [chip('CTX', 'suggestion'), dim(' —')],
+      full: [chip('CTX', 'autoAccept'), { text: ' ' }, ...barPieces(0, slots, 'success'), dim(` — de ${fmtTokens(u.ctxWindow)}`)],
+      compact: [chip('CTX', 'autoAccept'), dim(` — de ${fmtTokens(u.ctxWindow)}`)],
+      tiny: [chip('CTX', 'autoAccept'), dim(' —')],
     }
     : {
       id: 'ctx', priority: 90, keep: true,
       full: [
-        chip('CTX', 'suggestion'), { text: ' ' }, ...barPieces(ctxPct, slots, level(ctxPct)),
+        chip('CTX', 'autoAccept'), { text: ' ' }, ...barPieces(ctxPct, slots, level(ctxPct)),
         { text: ` ${ctxPct}%`, color: level(ctxPct), bold: true },
         dim(` ${fmtTokens(u.ctxTokens ?? 0)}/${fmtTokens(u.ctxWindow)}`),
       ],
-      compact: [chip('CTX', 'suggestion'), { text: ' ' }, ...barPieces(ctxPct, slots, level(ctxPct)), { text: ` ${ctxPct}%`, color: level(ctxPct), bold: true }],
-      tiny: [chip('CTX', 'suggestion'), { text: ` ${ctxPct}%`, color: level(ctxPct), bold: true }],
+      compact: [chip('CTX', 'autoAccept'), { text: ' ' }, ...barPieces(ctxPct, slots, level(ctxPct)), { text: ` ${ctxPct}%`, color: level(ctxPct), bold: true }],
+      tiny: [chip('CTX', 'autoAccept'), { text: ` ${ctxPct}%`, color: level(ctxPct), bold: true }],
     }
   const cols: Column[] = [
     { id: 'ctx', priority: 100, keep: true, cells: [ctxSeg] },
-    { id: '5h', priority: 85, cells: [limitSeg('5h', '5H', 'planMode', 85, u.fiveHour, t, Math.max(4, slots - 2))] },
+    { id: '5h', priority: 85, cells: [limitSeg('5h', '5H', 'autoAccept', 85, u.fiveHour, t, Math.max(4, slots - 2))] },
     { id: '7d', priority: 80, cells: [limitSeg('7d', '7D', 'autoAccept', 80, u.sevenDay, t, Math.max(4, slots - 2))] },
   ]
   if (u.costUsd !== undefined && u.costUsd > 0) {
