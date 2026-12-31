@@ -1,0 +1,26 @@
+{
+  "name": "ccenv",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "ccenv": "src/cli.ts"
+  },
+  "scripts": {
+    "start": "bun run src/cli.ts",
+    "test": "bun test",
+    "typecheck": "tsc --noEmit",
+    "build": "bun build --compile src/cli.ts --outfile dist/ccenv"
+  },
+  "dependencies": {
+    "ink": "8",
+    "react": "19"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.5.0",
+    "@types/react": "^19.3.4",
+    "ink-testing-library": "^4.0.0",
+    "react-devtools-core": "^8.0.1",
+    "typescript": "^7.1.2"
+  }
+}
