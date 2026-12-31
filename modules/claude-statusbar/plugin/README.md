@@ -1,7 +1,7 @@
 # statusbar
 
 Mod de Claude Code que dibuja una barra de estado bajo el input con el modelo y su esfuerzo,
-el agente activo (main o personalizado) y los subagentes en marcha, la carpeta y rama de git,
+los subagentes en marcha, la carpeta y rama de git,
 si Claude está trabajando, la hora y la duración de la sesión, el uso del contexto, las
 ventanas de límite de 5 horas y semanal con su cuenta atrás, y el coste estimado.
 

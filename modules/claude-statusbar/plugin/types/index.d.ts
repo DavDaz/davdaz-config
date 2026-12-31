@@ -15,7 +15,6 @@ export type RunningAgent = { name: string; startedAt: number }
 
 export type Info = {
   model: string
-  agent: string
   folder: string
   branch: string
   subagents: number

@@ -281,3 +281,32 @@ test('/clear vuelve a poner el color', async ($, on) => {
   await settle(() => eng.ran.length > 1)
   expect(eng.ran).toEqual(['clear ', 'color green'])
 })
+
+test('la fila ⚡ muestra el total de subagentes; sin ninguno no sale', async ($, on) => {
+  let count = 8
+  fakeEngine(on)
+  on('agent.list', () => ({
+    value: Array.from({ length: count }, (_, k) => ({
+      id: `a${k}`, type: 'Explore', label: 'Explore', taskStatus: 'running', startTime: Date.now(),
+    })),
+  }) as never)
+  const row = async (text: RegExp) => {
+    const ui = await $.ui.mount({
+      plugin: 'statusbar', surface: 'terminal', component: 'AbovePrompt',
+      props: { hasSurvey: false, isCollapsed: false, isWorking: true, maxRows: 4, bodyColumns: 120 },
+    } as never)
+    const found = (await ui.find({ type: 'Text', text })) !== undefined
+    await ui.unmount()
+    return found
+  }
+  const start = async () => {
+    await $.session.start({ cwd: '/tmp', source: 'startup', isInteractive: false } as never)
+    await new Promise(r => setTimeout(r, 50))
+  }
+  await start()
+  expect(await row(/⚡ 8 /)).toBe(true)
+  expect(await row(/\+5/)).toBe(true)
+  count = 0
+  await start()
+  expect(await row(/⚡/)).toBe(false)
+})

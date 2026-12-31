@@ -14,8 +14,8 @@ const usage = atom({ plugin: 'statusbar', key: 'usage' } as const, { ctxWindow: 
 })
 const info = atom(
   { plugin: 'statusbar', key: 'info' } as const,
-  { model: '', agent: 'main', folder: '', branch: '', subagents: 0, effort: '', agents: [] } as Info,
-  { shape: 'info-2' },
+  { model: '', folder: '', branch: '', subagents: 0, effort: '', agents: [] } as Info,
+  { shape: 'info-4' },
 )
 const tools = atom({ plugin: 'statusbar', key: 'tools' } as const, 0)
 const warned = atom({ plugin: 'statusbar', key: 'warned' } as const, [] as string[], {
@@ -72,7 +72,6 @@ const refreshUsage = async ($: Engine) => {
 const refreshInfo = async ($: Engine) => {
   const patch: Partial<Info> = {}
   try { patch.model = await $.session.model() } catch { /* */ }
-  try { patch.agent = (await $.session.info()).agentType ?? 'main' } catch { /* */ }
   try {
     const cwd: string = await $.session.cwd()
     patch.folder = cwd.split('/').filter(Boolean).pop() ?? '/'
@@ -216,19 +215,13 @@ const topLine = (i: Info, u: Usage, t: number, isWorking: boolean, cols: number)
     compact: [dim('▸ '), { text: i.folder, bold: true }, ...branch, ...diffCompact],
     tiny: [dim('▸ '), { text: i.folder, bold: true }],
   }
-  const sub: Piece[] = i.subagents > 0 ? [{ text: ` +${i.subagents}`, color: 'warning' }] : []
-  const isCustom = i.agent !== 'main'
-  const agentSeg: Segment = {
-    id: 'agent', priority: 50,
-    full: [dim('⚑ '), { text: i.agent, color: isCustom ? 'suggestion' : undefined, bold: isCustom }, ...sub],
-  }
   const state: Piece = isWorking ? { text: '●', color: 'warning', bold: true } : { text: '○', color: 'success' }
   const dur = u.startedAt ? duration(t - u.startedAt) : ''
   const rightFull: Piece[] = [dim('◷ '), { text: clock(t), bold: true }, ...(dur ? [dim(` · ${dur}`)] : []), { text: '  ' }, state]
   const rightSmall: Piece[] = [{ text: clock(t), bold: true }, { text: ' ' }, state]
 
   const right = piecesWidth(rightFull) + 4 + piecesWidth([...modelSeg.tiny!]) <= cols ? rightFull : rightSmall
-  const left = fitSegments([modelSeg, folderSeg, agentSeg], Math.max(8, cols - piecesWidth(right) - 2), false, DOT)
+  const left = fitSegments([modelSeg, folderSeg], Math.max(8, cols - piecesWidth(right) - 2), false, DOT)
   return { left: left.pieces, right }
 }
 
@@ -417,12 +410,12 @@ export const register: Register = on => {
 
     if (i.agents.length > 0 && maxRows >= rows.length + 1) {
       const shown = i.agents.slice(0, 3)
-      const left: Piece[] = [{ text: '⚡ ', color: 'warning' }]
+      const left: Piece[] = [{ text: `⚡ ${i.subagents} `, color: 'warning', bold: true }, dim('· ')]
       shown.forEach((a, k) => {
         if (k > 0) left.push(dim(' · '))
         left.push({ text: a.name, color: 'suggestion' }, dim(` ${duration(t - a.startedAt)}`))
       })
-      if (i.agents.length > shown.length) left.push(dim(` +${i.agents.length - shown.length}`))
+      if (i.subagents > shown.length) left.push(dim(` +${i.subagents - shown.length}`))
       rows.push(line(clip(left, cols), []))
     }
 

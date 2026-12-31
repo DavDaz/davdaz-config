@@ -2,7 +2,7 @@
 
 Claude Code plugin that draws two bars:
 
-- **Above the prompt:** model and effort, folder, git branch and diff, active agent,
+- **Above the prompt:** model and effort, folder, git branch and diff,
   clock, session duration and working state. Extra rows show running subagents and a
   high context warning.
 - **Below the prompt:** context usage, 5-hour and 7-day limits with their reset times,
